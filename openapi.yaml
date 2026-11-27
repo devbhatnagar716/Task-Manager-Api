@@ -1,0 +1,176 @@
+openapi: 3.0.3
+info:
+  title: Natural-Language Task API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000
+paths:
+  /api/tasks/:
+    get:
+      summary: List tasks (paginated, 10 per page)
+      parameters:
+        - {name: page, in: query, schema: {type: integer}}
+        - {name: completed, in: query, schema: {type: boolean}}
+        - {name: priority, in: query, schema: {$ref: '#/components/schemas/Priority'}}
+        - {name: search, in: query, schema: {type: string}, description: Matches title and description}
+        - {name: ordering, in: query, schema: {type: string}, example: -created_at}
+      responses:
+        '200': {description: Paginated tasks, content: {application/json: {schema: {$ref: '#/components/schemas/TaskPage'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      summary: Create a task
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/TaskInput'}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /api/tasks/{id}/:
+    parameters: [{$ref: '#/components/parameters/TaskId'}]
+    get:
+      summary: Retrieve a task
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+    put:
+      summary: Replace a task
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/TaskInput'}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    patch:
+      summary: Partially update a task
+      requestBody:
+        content: {application/json: {schema: {$ref: '#/components/schemas/TaskInput'}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Delete a task and its subtasks
+      responses:
+        '204': {description: Deleted}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/tasks/from-text/:
+    post:
+      summary: Create a task from plain English
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties: {text: {type: string, example: Remind me to pay rent on the 1st of every month}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/TaskFromText'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '502': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /api/tasks/{id}/subtasks/:
+    parameters: [{$ref: '#/components/parameters/TaskId'}]
+    get:
+      summary: List a task's subtasks
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Task'}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      summary: Create one subtask
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/TaskInput'}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/tasks/{id}/breakdown/:
+    parameters: [{$ref: '#/components/parameters/TaskId'}]
+    post:
+      summary: Break a task into subtasks (all or nothing)
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Task'}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '502': {$ref: '#/components/responses/Error'}
+  /api/tasks/priority/{level}/:
+    get:
+      summary: List tasks with a given priority
+      parameters:
+        - {name: level, in: path, required: true, schema: {$ref: '#/components/schemas/Priority'}}
+        - {name: page, in: query, schema: {type: integer}}
+      responses:
+        '200': {description: Paginated tasks, content: {application/json: {schema: {$ref: '#/components/schemas/TaskPage'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+components:
+  parameters:
+    TaskId: {name: id, in: path, required: true, schema: {type: integer}}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: {type: string}
+      description: Same key + same body replays the stored response; same key + different body returns 422.
+  responses:
+    Error:
+      description: Error in the standard shape
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  schemas:
+    Priority: {type: string, enum: [low, medium, high]}
+    TaskInput:
+      type: object
+      required: [title, description]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        description: {type: string, minLength: 1}
+        completed: {type: boolean, default: false}
+        due_date: {type: string, format: date, nullable: true}
+        priority: {$ref: '#/components/schemas/Priority'}
+        parent: {type: integer, nullable: true}
+    Task:
+      allOf:
+        - $ref: '#/components/schemas/TaskInput'
+        - type: object
+          properties:
+            id: {type: integer, readOnly: true}
+            created_at: {type: string, format: date-time, readOnly: true}
+            updated_at: {type: string, format: date-time, readOnly: true}
+    TaskFromText:
+      allOf:
+        - $ref: '#/components/schemas/Task'
+        - type: object
+          properties:
+            recurrence: {type: string, nullable: true, enum: [daily, weekly, monthly, yearly]}
+    TaskPage:
+      type: object
+      properties:
+        count: {type: integer}
+        next: {type: string, nullable: true}
+        previous: {type: string, nullable: true}
+        results: {type: array, items: {$ref: '#/components/schemas/Task'}}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code: {type: string, example: VALIDATION_ERROR}
+            message: {type: string, example: Validation failed}
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: {type: string, example: title}
+                  issue: {type: string, example: must not be empty}
